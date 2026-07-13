@@ -1,0 +1,430 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum HrRole {
+  ADMIN
+  RECRUITER
+  VIEWER
+}
+
+enum VacancyCriterionType {
+  SKILL
+  YEARS_OF_EXPERIENCE
+  EDUCATION
+  LANGUAGE
+  CUSTOM
+}
+
+enum VacancyQuestionType {
+  TEXT
+  NUMBER
+  BOOLEAN
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+}
+
+enum ApplicationStatus {
+  DRAFT
+  RESUME_PROCESSING
+  CANDIDATE_CONFIRMATION
+  QUESTIONNAIRE
+  SUBMITTED
+  HR_REVIEW
+  INTERVIEW
+  OFFER
+  HIRED
+  REJECTED
+  WITHDRAWN
+  PROCESSING_FAILED
+}
+
+enum ResumeFormat {
+  PDF
+  DOC
+  DOCX
+}
+
+enum ResumeProcessingStatus {
+  UPLOADED
+  QUEUED
+  PROCESSING
+  EXTRACTED
+  CONFIRMED
+  FAILED
+}
+
+enum ProcessingJobType {
+  EXTRACT_RESUME
+  SEND_NOTIFICATION
+  PURGE_EXPIRED_DATA
+}
+
+enum ProcessingJobStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum AuditActorType {
+  SYSTEM
+  CANDIDATE
+  HR_USER
+}
+
+model Organization {
+  id             String   @id @default(uuid()) @db.Uuid
+  slug           String   @unique
+  name           String
+  configVersion  String
+  consentVersion String
+  consentText    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  hrUsers       HrUser[]
+  vacancies     Vacancy[]
+  candidates    Candidate[]
+  consents      Consent[]
+  applications  Application[]
+  jobs          ProcessingJob[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+}
+
+model HrUser {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  telegramUserId String
+  displayName    String?
+  role           HrRole   @default(RECRUITER)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization  Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  statusChanges ApplicationStatusHistory[] @relation("StatusChangedBy")
+  auditLogs     AuditLog[]                 @relation("AuditHrActor")
+
+  @@unique([organizationId, telegramUserId])
+  @@index([organizationId, isActive])
+}
+
+model Vacancy {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  externalId     String
+  title          String
+  description    String
+  isActive       Boolean  @default(true)
+  configVersion  String
+  sourceHash     String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  criteria     VacancyCriterion[]
+  questions    VacancyQuestion[]
+  applications Application[]
+
+  @@unique([organizationId, externalId])
+  @@index([organizationId, isActive])
+}
+
+model VacancyCriterion {
+  id          String               @id @default(uuid()) @db.Uuid
+  vacancyId   String               @db.Uuid
+  externalId  String
+  type        VacancyCriterionType
+  title       String
+  description String
+  isRequired  Boolean              @default(false)
+  weight      Decimal              @db.Decimal(8, 2)
+  parameters  Json
+  ruleVersion String
+  isActive    Boolean              @default(true)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  vacancy           Vacancy                     @relation(fields: [vacancyId], references: [id], onDelete: Restrict)
+  evaluationResults EvaluationCriterionResult[]
+
+  @@unique([vacancyId, externalId])
+  @@index([vacancyId, isActive])
+}
+
+model VacancyQuestion {
+  id         String              @id @default(uuid()) @db.Uuid
+  vacancyId  String              @db.Uuid
+  externalId String
+  type       VacancyQuestionType
+  text       String
+  isRequired Boolean             @default(false)
+  sortOrder  Int
+  options    Json?
+  version    String
+  isActive   Boolean             @default(true)
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  vacancy Vacancy               @relation(fields: [vacancyId], references: [id], onDelete: Restrict)
+  answers QuestionnaireAnswer[]
+
+  @@unique([vacancyId, externalId])
+  @@index([vacancyId, isActive, sortOrder])
+}
+
+model Candidate {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  telegramUserId String
+  telegramChatId String
+  fullName       String?
+  email          String?
+  phone          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  consents     Consent[]
+  applications Application[]
+
+  @@unique([organizationId, telegramUserId])
+  @@index([organizationId, email])
+  @@index([organizationId, phone])
+}
+
+model Consent {
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @db.Uuid
+  candidateId     String    @db.Uuid
+  version         String
+  consentTextHash String
+  telegramUserId  String
+  acceptedAt      DateTime  @default(now())
+  revokedAt       DateTime?
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  candidate    Candidate     @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  applications Application[]
+
+  @@index([candidateId, acceptedAt])
+  @@index([organizationId, version])
+}
+
+model Application {
+  id                   String            @id @default(uuid()) @db.Uuid
+  organizationId       String            @db.Uuid
+  candidateId          String            @db.Uuid
+  vacancyId            String            @db.Uuid
+  consentId            String?           @db.Uuid
+  status               ApplicationStatus @default(DRAFT)
+  currentStep          String?
+  vacancySnapshot      Json
+  questionnaireVersion String?
+  submittedAt          DateTime?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  organization  Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  candidate     Candidate                  @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  vacancy       Vacancy                    @relation(fields: [vacancyId], references: [id], onDelete: Restrict)
+  consent       Consent?                   @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  resumes       Resume[]
+  answers       QuestionnaireAnswer[]
+  evaluations   Evaluation[]
+  statusHistory ApplicationStatusHistory[]
+  notifications Notification[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([candidateId, vacancyId, createdAt])
+}
+
+model Resume {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  applicationId       String                 @db.Uuid
+  storageKey          String                 @unique
+  originalFileName    String
+  mediaType           String
+  format              ResumeFormat
+  sizeBytes           Int
+  sha256              String
+  telegramFileId      String?
+  processingStatus    ResumeProcessingStatus @default(UPLOADED)
+  openAiFileId        String?
+  openAiFileExpiresAt DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  application Application        @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  extractions ResumeExtraction[]
+
+  @@index([applicationId, processingStatus])
+  @@index([sha256])
+}
+
+model ResumeExtraction {
+  id                   String    @id @default(uuid()) @db.Uuid
+  resumeId             String    @db.Uuid
+  schemaVersion        String
+  model                String
+  openAiResponseId     String?
+  facts                Json?
+  explanations         Json?
+  refusal              String?
+  incompleteReason     String?
+  errorCode            String?
+  errorMessage         String?
+  isCandidateConfirmed Boolean   @default(false)
+  confirmedAt          DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  resume Resume @relation(fields: [resumeId], references: [id], onDelete: Restrict)
+
+  @@index([resumeId, createdAt])
+}
+
+model QuestionnaireAnswer {
+  id                 String   @id @default(uuid()) @db.Uuid
+  applicationId      String   @db.Uuid
+  vacancyQuestionId  String?  @db.Uuid
+  questionExternalId String
+  questionVersion    String
+  questionText       String
+  answer             Json
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  application Application      @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  question    VacancyQuestion? @relation(fields: [vacancyQuestionId], references: [id], onDelete: SetNull)
+
+  @@unique([applicationId, questionExternalId])
+  @@index([vacancyQuestionId])
+}
+
+model Evaluation {
+  id             String   @id @default(uuid()) @db.Uuid
+  applicationId  String   @db.Uuid
+  rulesVersion   String
+  score          Decimal  @db.Decimal(8, 2)
+  maximumScore   Decimal  @db.Decimal(8, 2)
+  scoreBreakdown Json
+  aiExplanations Json
+  createdAt      DateTime @default(now())
+
+  application Application                 @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  criteria    EvaluationCriterionResult[]
+
+  @@index([applicationId, createdAt])
+}
+
+model EvaluationCriterionResult {
+  id                  String   @id @default(uuid()) @db.Uuid
+  evaluationId        String   @db.Uuid
+  vacancyCriterionId  String?  @db.Uuid
+  criterionExternalId String
+  criterionSnapshot   Json
+  matched             Boolean
+  awardedPoints       Decimal  @db.Decimal(8, 2)
+  maximumPoints       Decimal  @db.Decimal(8, 2)
+  evidence            Json
+  explanation         String
+  createdAt           DateTime @default(now())
+
+  evaluation Evaluation        @relation(fields: [evaluationId], references: [id], onDelete: Restrict)
+  criterion  VacancyCriterion? @relation(fields: [vacancyCriterionId], references: [id], onDelete: SetNull)
+
+  @@unique([evaluationId, criterionExternalId])
+  @@index([vacancyCriterionId])
+}
+
+model ApplicationStatusHistory {
+  id                String             @id @default(uuid()) @db.Uuid
+  applicationId     String             @db.Uuid
+  fromStatus        ApplicationStatus?
+  toStatus          ApplicationStatus
+  changedByHrUserId String?            @db.Uuid
+  reason            String?
+  metadata          Json?
+  createdAt         DateTime           @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  changedBy   HrUser?     @relation("StatusChangedBy", fields: [changedByHrUserId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId, createdAt])
+}
+
+model ProcessingJob {
+  id               String              @id @default(uuid()) @db.Uuid
+  organizationId   String?             @db.Uuid
+  type             ProcessingJobType
+  status           ProcessingJobStatus @default(PENDING)
+  payload          Json
+  attempts         Int                 @default(0)
+  maxAttempts      Int                 @default(5)
+  runAfter         DateTime            @default(now())
+  lockedAt         DateTime?
+  lockedBy         String?
+  lastError        String?
+  deduplicationKey String              @unique
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([status, runAfter, createdAt])
+  @@index([lockedAt])
+  @@index([organizationId, type])
+}
+
+model Notification {
+  id                  String             @id @default(uuid()) @db.Uuid
+  organizationId      String             @db.Uuid
+  applicationId       String?            @db.Uuid
+  recipientTelegramId String
+  template            String
+  payload             Json
+  status              NotificationStatus @default(PENDING)
+  deduplicationKey    String             @unique
+  sentAt              DateTime?
+  lastError           String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  application  Application? @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status, createdAt])
+}
+
+model AuditLog {
+  id              String         @id @default(uuid()) @db.Uuid
+  organizationId  String         @db.Uuid
+  actorType       AuditActorType
+  hrUserId        String?        @db.Uuid
+  actorTelegramId String?
+  action          String
+  entityType      String
+  entityId        String
+  metadata        Json?
+  createdAt       DateTime       @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  hrUser       HrUser?      @relation("AuditHrActor", fields: [hrUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, entityType, entityId, createdAt])
+  @@index([hrUserId, createdAt])
+}

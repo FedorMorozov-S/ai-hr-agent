@@ -1,0 +1,43 @@
+version: "2026-07-13.1"
+organizationId: demo-company
+vacancies:
+  - id: backend-typescript-developer
+    title: Backend TypeScript Developer
+    description: Разработка серверной части продуктов на Node.js и TypeScript.
+    active: true
+    criteria:
+      - id: typescript-commercial-experience
+        type: years_of_experience
+        title: Коммерческий опыт с TypeScript
+        description: Подтверждённый опыт разработки production-систем.
+        required: true
+        weight: 40
+        parameters:
+          minimumYears: 2
+      - id: postgresql-experience
+        type: skill
+        title: PostgreSQL
+        description: Опыт проектирования схем и написания запросов.
+        required: false
+        weight: 30
+        parameters:
+          aliases: [Postgres, PostgreSQL]
+      - id: docker-experience
+        type: skill
+        title: Docker
+        description: Опыт контейнеризации приложений.
+        required: false
+        weight: 30
+        parameters:
+          aliases: [Docker, Docker Compose]
+    questions:
+      - id: salary-expectation
+        type: text
+        text: Каковы ваши зарплатные ожидания?
+        required: true
+        order: 10
+      - id: start-date
+        type: text
+        text: Когда вы готовы приступить к работе?
+        required: true
+        order: 20

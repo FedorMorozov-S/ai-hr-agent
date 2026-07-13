@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ai_hr_agent
+      POSTGRES_USER: ai_hr_agent
+      POSTGRES_PASSWORD: ai_hr_agent
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_hr_agent -d ai_hr_agent"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  migrate:
+    build: .
+    image: ai-hr-agent:local
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  bot:
+    image: ai-hr-agent:local
+    command: ["node", "dist/entrypoints/bot.js"]
+    env_file: .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    volumes:
+      - resume-storage:/app/storage
+
+  worker:
+    image: ai-hr-agent:local
+    command: ["node", "dist/entrypoints/worker.js"]
+    env_file: .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    volumes:
+      - resume-storage:/app/storage
+
+volumes:
+  postgres-data:
+  resume-storage:
